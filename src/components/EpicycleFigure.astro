@@ -155,9 +155,8 @@ import DataTable from "@/components/DataTable.astro";
   </div>
 
   <figcaption class="epicycle-caption">
-    Data: 黃, 7 contours, 1,024 samples. Font: AR PL UKai TW, face 2 of the
-    app’s <code>ARPLUKaiTW.ttc</code> (<a href="/licenses/ARPHICPL.txt"
-      >Arphic Public License</a
+    Data for 黃, traced from the app’s bundled AR PL UKai TW font (<a
+      href="/licenses/ARPHICPL.txt">Arphic Public License</a
     >). The app defaults to 360 circles; this figure caps at 240 so the table
     stays readable.
   </figcaption>
@@ -165,8 +164,8 @@ import DataTable from "@/components/DataTable.astro";
   <div class="epicycle-table-section">
     <h3 id="all-240-circles">All 240 circles for 黃</h3>
     <p class="epicycle-table-note">
-      Rank sorts circles by decreasing radius, each row is one term of the
-      10-second tour, and Re, Im, and center components are in glyph units.
+      Circles are listed from largest to smallest. Each row describes one circle
+      in the 10-second drawing.
     </p>
     <DataTable
       id="huang-fourier-coeffs"
@@ -427,6 +426,18 @@ import DataTable from "@/components/DataTable.astro";
         ctx.stroke();
       }
 
+      function traceReconstruction(ctx, count, close, cx, cy, scale) {
+        ctx.beginPath();
+        for (let n = 0; n < count; n++) {
+          const px = cx + curveX[n] * scale;
+          const py = cy - curveY[n] * scale;
+          if (n === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        if (close) ctx.closePath();
+        ctx.stroke();
+      }
+
       function ensureStatic() {
         if (!palette) palette = readPalette();
         if (staticReady && !staticDirty) return;
@@ -468,15 +479,7 @@ import DataTable from "@/components/DataTable.astro";
           sctx.globalAlpha = 0.35;
           sctx.lineWidth = 1.1;
           sctx.lineJoin = "round";
-          sctx.beginPath();
-          for (let n = 0; n < N; n++) {
-            const px = cx + curveX[n] * scale;
-            const py = cy - curveY[n] * scale;
-            if (n === 0) sctx.moveTo(px, py);
-            else sctx.lineTo(px, py);
-          }
-          sctx.closePath();
-          sctx.stroke();
+          traceReconstruction(sctx, N, true, cx, cy, scale);
           sctx.restore();
         }
 
@@ -502,7 +505,7 @@ import DataTable from "@/components/DataTable.astro";
         ensureCurve(K);
         const t = Math.max(0, Math.min(1, theta / TAU));
 
-        // Bright traced part of the reference outline
+        // Bright traced part of the K-circle reconstruction
         const tracedCount = Math.min(N, Math.floor(t * N) + 1);
         if (tracedCount > 0) {
           ctx.save();
@@ -511,7 +514,7 @@ import DataTable from "@/components/DataTable.astro";
           ctx.lineWidth = 1.8;
           ctx.lineJoin = "round";
           ctx.lineCap = "round";
-          traceOutline(ctx, pathX, pathY, jumps, tracedCount, cx, cy, scale);
+          traceReconstruction(ctx, tracedCount, false, cx, cy, scale);
           ctx.restore();
         }
 
@@ -952,6 +955,7 @@ import DataTable from "@/components/DataTable.astro";
 
   .swatch-traced {
     border-top-color: var(--accent);
+    opacity: 0.9;
   }
 
   .swatch-chain {
