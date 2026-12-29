@@ -1,0 +1,116 @@
+---
+title: "From 黃 to 240 circles: drawing calligraphy with Fourier epicycles"
+author: Michael Huang
+pubDatetime: 2026-12-30T00:00:00Z
+featured: false
+draft: false
+tags:
+  - infinite-worship
+  - math
+  - visualization
+description: "How the character 黃 becomes a chain of rotating circles that draws calligraphy."
+---
+
+import EpicycleFigure from "@/components/EpicycleFigure.astro";
+
+Infinite Worship's Android playback view draws the current chorus one character at a time. It picks out the chorus text, gives each character a 10-second animation, and uses 360 circles by default. The source is in [the repository](https://github.com/mhuang74/infinite-worship).
+
+This post looks at one character, 黃, using the same approach and the app's bundled AR PL UKai TW font. The figure below stops at 240 circles so the table stays readable; the app still uses 360.
+
+{/* more */}
+
+## From character to path
+
+The app starts by tracing the outline of the printed character. For 黃 that means several closed shapes — the strokes — with short gaps where the pen would lift. It smooths away the jagged pixel edges, then joins the shapes into one continuous path.
+
+Next, it marks points along that path at regular intervals. Walking through those points in order gives the tour that the animation follows: one full trip around the character in 10 seconds.
+
+## Turning the path into circles
+
+The Fourier transform turns that path into a stack of rotating circles. Each circle has a size and a starting angle, and each spins at its own speed. The center of one circle sits on the edge of the next, so the final edge becomes the pen tip.
+
+The largest circles set the overall shape. Smaller circles add the details: corners, thin strokes, and the places where the pen lifts. Some circles turn clockwise and some turn counterclockwise, which lets the chain bend both ways. A handful of circles makes a loose approximation; a few hundred gets close to the character. That's why the app uses 360 circles even though 240 already looks like 黃.
+
+## The interactive figure
+
+Press **Play tour** to watch one 10-second pass, or **Play build-up** to add circles gradually. You can drag the sliders, jump to the first or last circle, and click a row in the table to load that circle into the figure.
+
+<EpicycleFigure />
+
+The table below the canvas lists all 240 circles, from largest to smallest. The figure starts with a small set of circles and shows how the drawing improves as more are added.
+
+The app uses 360 circles by default, which sharpens the corners and stroke ends a little more. You can see it running at [infinite-worship.michaelhuang.xyz](https://infinite-worship.michaelhuang.xyz/).
+
+## From coefficients to the canvas
+
+Pseudocode for the whole path, from sampled outline to pixels:
+
+```js
+// 1. Path samples: z[n] = x[n] + i·y[n], n = 0 … N−1 (N = 1024).
+//    One tour runs θ from 0 to 2π, so θ = 2π·t over the 10-second loop.
+
+// 2. DFT: one complex coefficient c[k] per integer frequency k.
+const coeffs = [];
+for (let k = -N / 2; k < N / 2; k++) {
+  let re = 0;
+  let im = 0;
+  for (let n = 0; n < N; n++) {
+    const a = (-2 * Math.PI * k * n) / N; // e^(−i·2πkn/N)
+    re += z[n].x * Math.cos(a) - z[n].y * Math.sin(a);
+    im += z[n].x * Math.sin(a) + z[n].y * Math.cos(a);
+  }
+  coeffs.push({ k, re: re / N, im: im / N });
+}
+
+// 3. Coefficient → circle: radius is |c[k]|, phase is arg(c[k]),
+//    and k is the number of turns per tour (its sign gives direction).
+for (const c of coeffs) {
+  c.radius = Math.hypot(c.re, c.im);
+  c.phase = Math.atan2(c.im, c.re);
+}
+coeffs.sort((a, b) => b.radius - a.radius); // keep the top K
+
+// 4. Evaluate the reconstruction at tour angle θ:
+//    z(θ) = Σ c[k]·e^(i·k·θ). Sampling θ around the tour traces the curve.
+function pointAt(coeffs, K, theta) {
+  let x = 0;
+  let y = 0;
+  for (let i = 0; i < K; i++) {
+    const c = coeffs[i];
+    const a = c.k * theta + c.phase;
+    x += c.radius * Math.cos(a);
+    y += c.radius * Math.sin(a);
+  }
+  return { x, y };
+}
+
+// 5. Render the chain: each circle is centered on the previous circle's tip.
+function drawChain(ctx, coeffs, K, theta, cx, cy, scale) {
+  let x = 0;
+  let y = 0;
+  for (let i = 0; i < K; i++) {
+    const c = coeffs[i];
+    const a = c.k * theta + c.phase;
+    const dx = c.radius * Math.cos(a);
+    const dy = c.radius * Math.sin(a);
+
+    const centerX = cx + x * scale;
+    const centerY = cy - y * scale; // canvas y grows down; glyph y grows up
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, c.radius * scale, 0, 2 * Math.PI);
+    ctx.stroke();
+
+    x += dx;
+    y += dy;
+    ctx.beginPath();
+    ctx.moveTo(centerX, centerY);
+    ctx.lineTo(cx + x * scale, cy - y * scale);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.arc(cx + x * scale, cy - y * scale, 3.5, 0, 2 * Math.PI);
+  ctx.fill();
+}
+```
+
+The figure's JSON uses those same fields: `k`, `re`, `im`, `radius`, and `phase`. The bright "Traced part" evaluates `pointAt` at the samples up to the current `t`, while the faint background draws the full reference outline and the full K-circle reconstruction behind it.

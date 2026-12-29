@@ -3,14 +3,15 @@ export interface Props {
   id: string;
   dataUrl: string;
   pageLength?: number;
+  order?: "asc" | "desc";
 }
 
-const { id, dataUrl, pageLength = 10 } = Astro.props;
+const { id, dataUrl, pageLength = 10, order = "desc" } = Astro.props;
 ---
 
 <div id={id} class="datatable-container my-8"></div>
 
-<script is:inline define:vars={{ id, dataUrl, pageLength }}>
+<script is:inline define:vars={{ id, dataUrl, pageLength, order }}>
   // Proper CSV parser that handles quoted fields with commas
   function parseCSVLine(line) {
     const result = [];
@@ -94,7 +95,7 @@ const { id, dataUrl, pageLength = 10 } = Astro.props;
           jQuery("#" + id + "-table").DataTable({
             destroy: true,
             pageLength: pageLength,
-            order: [[0, "desc"]],
+            order: [[0, order]],
             responsive: true,
             scrollX: true,
           });

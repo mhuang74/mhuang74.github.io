@@ -1,0 +1,1180 @@
+---
+import DataTable from "@/components/DataTable.astro";
+---
+
+<figure
+  id="epicycle-figure"
+  class="epicycle-figure not-prose my-8 overflow-hidden rounded-lg border border-border bg-muted/20"
+>
+  <div class="p-4">
+    <div class="epicycle-top">
+      <div class="epicycle-controls">
+        <div class="epicycle-control">
+          <div class="epicycle-control-head">
+            <label for="epicycle-k">Circles K</label>
+            <output id="epicycle-k-out" for="epicycle-k">24</output>
+          </div>
+          <input
+            id="epicycle-k"
+            type="range"
+            min="1"
+            max="240"
+            step="1"
+            value="24"
+            disabled
+          />
+        </div>
+        <div class="epicycle-control">
+          <div class="epicycle-control-head">
+            <label for="epicycle-t">Tour time t</label>
+            <output id="epicycle-t-out" for="epicycle-t">0.000</output>
+          </div>
+          <input
+            id="epicycle-t"
+            type="range"
+            min="0"
+            max="1"
+            step="0.001"
+            value="0"
+            disabled
+          />
+        </div>
+      </div>
+
+      <div class="epicycle-buttons">
+        <button
+          id="epicycle-play-tour"
+          type="button"
+          class="epicycle-btn"
+          aria-pressed="false"
+          disabled
+        >
+          Play tour
+        </button>
+        <button
+          id="epicycle-play-build"
+          type="button"
+          class="epicycle-btn"
+          aria-pressed="false"
+          disabled
+        >
+          Play build-up
+        </button>
+        <button id="epicycle-k1" type="button" class="epicycle-btn" disabled>
+          K = 1
+        </button>
+        <button id="epicycle-k240" type="button" class="epicycle-btn" disabled>
+          K = 240
+        </button>
+      </div>
+    </div>
+
+    <div class="epicycle-stage">
+      <div class="epicycle-canvas-wrap">
+        <canvas
+          id="epicycle-canvas"
+          role="img"
+          aria-label="Epicycle drawing of the character 黃 using 24 Fourier circles. A faint reference outline and reconstruction sit behind the rotating chain and pen tip."
+          class="epicycle-canvas"></canvas>
+        <ul class="epicycle-legend" aria-label="Figure legend">
+          <li><span class="swatch swatch-outline"></span>Reference outline</li>
+          <li>
+            <span class="swatch swatch-recon"></span>Full K-circle
+            reconstruction
+          </li>
+          <li><span class="swatch swatch-traced"></span>Traced part</li>
+          <li><span class="swatch swatch-chain"></span>Chain</li>
+          <li><span class="swatch swatch-tip"></span>Pen tip</li>
+        </ul>
+        <p
+          id="epicycle-status"
+          class="epicycle-status"
+          role="status"
+          aria-live="polite"
+        >
+          Loading Fourier data…
+        </p>
+      </div>
+
+      <aside class="epicycle-readout" aria-label="Selected circle parameters">
+        <p id="epicycle-readout-title" class="epicycle-readout-title">
+          黃 — 24 / 240 circles
+        </p>
+        <dl class="epicycle-params">
+          <div class="epicycle-param">
+            <dt>RMS error</dt>
+            <dd id="epicycle-rms">—</dd>
+          </div>
+          <div class="epicycle-param">
+            <dt>Energy captured</dt>
+            <dd id="epicycle-energy">—</dd>
+          </div>
+          <div class="epicycle-param epicycle-param-rank">
+            <dt>Rank K — k</dt>
+            <dd id="epicycle-k-param">—</dd>
+          </div>
+          <div class="epicycle-param">
+            <dt>Re(c_k)</dt>
+            <dd id="epicycle-re">—</dd>
+          </div>
+          <div class="epicycle-param">
+            <dt>Im(c_k)</dt>
+            <dd id="epicycle-im">—</dd>
+          </div>
+          <div class="epicycle-param">
+            <dt>Radius</dt>
+            <dd id="epicycle-radius">—</dd>
+          </div>
+          <div class="epicycle-param">
+            <dt>Phase φ</dt>
+            <dd id="epicycle-phase">—</dd>
+          </div>
+          <div class="epicycle-param">
+            <dt>Direction</dt>
+            <dd id="epicycle-direction">—</dd>
+          </div>
+          <div class="epicycle-param">
+            <dt>Angular speed</dt>
+            <dd id="epicycle-omega">—</dd>
+          </div>
+          <div class="epicycle-param">
+            <dt>Period</dt>
+            <dd id="epicycle-period">—</dd>
+          </div>
+          <div class="epicycle-param">
+            <dt>Start vector (Re, Im)</dt>
+            <dd id="epicycle-start-vector">—</dd>
+          </div>
+          <div class="epicycle-param">
+            <dt>Center at t = 0</dt>
+            <dd id="epicycle-center">—</dd>
+          </div>
+        </dl>
+      </aside>
+    </div>
+  </div>
+
+  <figcaption class="epicycle-caption">
+    Data for 黃, traced from the app’s bundled AR PL UKai TW font (<a
+      href="/licenses/ARPHICPL.txt">Arphic Public License</a
+    >). The app defaults to 360 circles; this figure caps at 240 so the table
+    stays readable.
+  </figcaption>
+
+  <div class="epicycle-table-section">
+    <h3 id="all-240-circles">All 240 circles for 黃</h3>
+    <p class="epicycle-table-note">
+      Circles are listed from largest to smallest. Each row describes one circle
+      in the 10-second drawing.
+    </p>
+    <DataTable
+      id="huang-fourier-coeffs"
+      dataUrl="/data/huang-fourier-coeffs.csv"
+      pageLength={10}
+      order="asc"
+    />
+  </div>
+
+  <script is:inline data-astro-rerun>
+    (function () {
+      const root = document.getElementById("epicycle-figure");
+      if (!root) return;
+      if (root.dataset.epicycleInit === "1") return;
+      root.dataset.epicycleInit = "1";
+
+      const N = 1024;
+      const TAU = Math.PI * 2;
+      const TOUR_SECONDS = 10;
+      const KMAX = 240;
+
+      const canvas = document.getElementById("epicycle-canvas");
+      const staticCanvas = document.createElement("canvas");
+      const kInput = document.getElementById("epicycle-k");
+      const kOut = document.getElementById("epicycle-k-out");
+      const tInput = document.getElementById("epicycle-t");
+      const tOut = document.getElementById("epicycle-t-out");
+      const playTourBtn = document.getElementById("epicycle-play-tour");
+      const playBuildBtn = document.getElementById("epicycle-play-build");
+      const k1Btn = document.getElementById("epicycle-k1");
+      const k240Btn = document.getElementById("epicycle-k240");
+      const statusEl = document.getElementById("epicycle-status");
+      const titleEl = document.getElementById("epicycle-readout-title");
+      const rmsEl = document.getElementById("epicycle-rms");
+      const energyEl = document.getElementById("epicycle-energy");
+      const kParamEl = document.getElementById("epicycle-k-param");
+      const reEl = document.getElementById("epicycle-re");
+      const imEl = document.getElementById("epicycle-im");
+      const radiusEl = document.getElementById("epicycle-radius");
+      const phaseEl = document.getElementById("epicycle-phase");
+      const directionEl = document.getElementById("epicycle-direction");
+      const omegaEl = document.getElementById("epicycle-omega");
+      const periodEl = document.getElementById("epicycle-period");
+      const startVectorEl = document.getElementById("epicycle-start-vector");
+      const centerEl = document.getElementById("epicycle-center");
+      const tableRoot = document.getElementById("huang-fourier-coeffs");
+
+      const allControls = [
+        kInput,
+        tInput,
+        playTourBtn,
+        playBuildBtn,
+        k1Btn,
+        k240Btn,
+      ];
+
+      let data = null;
+      let loaded = false;
+      let K = 24;
+      let theta = 0;
+      let playing = false;
+      let growing = false;
+      let buildAcc = 0;
+      let raf = 0;
+      let lastTs = 0;
+
+      let pathX = null;
+      let pathY = null;
+      let jumps = null;
+      let coeffs = null;
+      let COS = null;
+      let SIN = null;
+      let curveX = null;
+      let curveY = null;
+      let curveK = 0;
+      let prefixEnergy = null;
+      let centerX = null;
+      let centerY = null;
+      let totalEnergy = 0;
+
+      let palette = null;
+      let staticDirty = true;
+      let staticReady = false;
+      let view = { w: 0, h: 0, dpr: 1, scale: 1, cx: 0, cy: 0 };
+
+      function readPalette() {
+        const styles = getComputedStyle(document.documentElement);
+        const get = (name, fallback) => {
+          const value = styles.getPropertyValue(name).trim();
+          return value || fallback;
+        };
+        return {
+          bg: get("--background", "#fdfdfd"),
+          fg: get("--foreground", "#282728"),
+          accent: get("--accent", "#b34104"),
+          border: get("--border", "#ece9e9"),
+          muted: get("--muted", "#e6e6e6"),
+        };
+      }
+
+      function fmtSigned(value, digits) {
+        const rounded = Number(value.toFixed(digits));
+        const text = rounded.toFixed(digits);
+        return rounded > 0 ? "+" + text : text;
+      }
+
+      function fmtVector(x, y, digits) {
+        return (
+          "(" + fmtSigned(x, digits) + ", " + fmtSigned(y, digits) + ") units"
+        );
+      }
+
+      function updateTimeUI() {
+        const t = Math.max(0, Math.min(1, theta / TAU));
+        const text = t.toFixed(3);
+        tInput.value = text;
+        tOut.textContent = text;
+      }
+
+      function updateToggleButtons() {
+        playTourBtn.setAttribute("aria-pressed", String(playing));
+        playBuildBtn.setAttribute("aria-pressed", String(growing));
+      }
+
+      function updateCanvasLabel() {
+        if (!canvas) return;
+        canvas.setAttribute(
+          "aria-label",
+          "Epicycle drawing of the character 黃 using " +
+            K +
+            " Fourier circle" +
+            (K === 1 ? "" : "s") +
+            ". A faint reference outline and reconstruction sit behind the rotating chain and pen tip."
+        );
+      }
+
+      function addCoeff(i, sign) {
+        const c = coeffs[i];
+        const k = c.k;
+        const re = c.re * sign;
+        const im = c.im * sign;
+        for (let n = 0; n < N; n++) {
+          const idx = (((k * n) % N) + N) % N;
+          const cs = COS[idx];
+          const sn = SIN[idx];
+          curveX[n] += re * cs - im * sn;
+          curveY[n] += re * sn + im * cs;
+        }
+      }
+
+      function ensureCurve(target) {
+        if (!curveX) return;
+        if (target === curveK) return;
+        if (target > curveK) {
+          for (let i = curveK; i < target; i++) addCoeff(i, 1);
+        } else {
+          for (let i = target; i < curveK; i++) addCoeff(i, -1);
+        }
+        curveK = target;
+      }
+
+      function computeRms() {
+        let sumSq = 0;
+        for (let n = 0; n < N; n++) {
+          const dx = curveX[n] - pathX[n];
+          const dy = curveY[n] - pathY[n];
+          sumSq += dx * dx + dy * dy;
+        }
+        return Math.sqrt(sumSq / N);
+      }
+
+      function updateReadout() {
+        const c = coeffs[K - 1];
+        const rms = computeRms();
+        const energyPct = (prefixEnergy[K] / totalEnergy) * 100;
+        const phaseDeg = (c.phase * 180) / Math.PI;
+        const omegaDeg = 36 * c.k;
+        const omegaRad = (omegaDeg * Math.PI) / 180;
+
+        titleEl.textContent = "黃 — " + K + " / 240 circles";
+        rmsEl.textContent = rms.toFixed(4) + " units";
+        energyEl.textContent = energyPct.toFixed(4) + "%";
+        kParamEl.textContent = String(c.k);
+        reEl.textContent = fmtSigned(c.re, 4);
+        imEl.textContent = fmtSigned(c.im, 4);
+        radiusEl.textContent = c.radius.toFixed(4) + " units";
+        phaseEl.textContent = fmtSigned(phaseDeg, 2) + "°";
+        directionEl.textContent = c.k > 0 ? "CCW" : c.k < 0 ? "CW" : "static";
+        omegaEl.textContent =
+          omegaDeg.toFixed(1) + "°/s (" + omegaRad.toFixed(6) + " rad/s)";
+        periodEl.textContent =
+          c.k === 0 ? "—" : (TOUR_SECONDS / Math.abs(c.k)).toFixed(3) + " s";
+        startVectorEl.textContent = fmtVector(c.re, c.im, 2);
+        centerEl.textContent = fmtVector(centerX[K - 1], centerY[K - 1], 2);
+      }
+
+      function setK(next, options) {
+        const clamped = Math.max(1, Math.min(KMAX, Math.round(next)));
+        K = clamped;
+        kInput.value = String(K);
+        kOut.textContent = String(K);
+        ensureCurve(K);
+        staticDirty = true;
+        updateReadout();
+        updateCanvasLabel();
+        if (!options || options.draw !== false) draw();
+      }
+
+      function stopGrowth() {
+        if (!growing) return;
+        growing = false;
+        buildAcc = 0;
+        updateToggleButtons();
+      }
+
+      function resizeCanvas() {
+        const rect = canvas.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return false;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const bw = Math.max(1, Math.round(rect.width * dpr));
+        const bh = Math.max(1, Math.round(rect.height * dpr));
+        if (canvas.width !== bw || canvas.height !== bh) {
+          canvas.width = bw;
+          canvas.height = bh;
+          staticCanvas.width = bw;
+          staticCanvas.height = bh;
+          staticDirty = true;
+          staticReady = false;
+        }
+        view = {
+          w: rect.width,
+          h: rect.height,
+          dpr: dpr,
+          scale: 0.36 * Math.min(rect.width, rect.height),
+          cx: rect.width / 2,
+          cy: rect.height / 2,
+        };
+        return true;
+      }
+
+      function traceOutline(ctx, xs, ys, jumpFlags, count, cx, cy, scale) {
+        ctx.beginPath();
+        let penDown = false;
+        for (let n = 0; n < count; n++) {
+          if (jumpFlags && jumpFlags[n]) {
+            penDown = false;
+            continue;
+          }
+          const px = cx + xs[n] * scale;
+          const py = cy - ys[n] * scale;
+          if (!penDown) {
+            ctx.moveTo(px, py);
+            penDown = true;
+          } else {
+            ctx.lineTo(px, py);
+          }
+        }
+        ctx.stroke();
+      }
+
+      function traceReconstruction(ctx, count, close, cx, cy, scale) {
+        ctx.beginPath();
+        for (let n = 0; n < count; n++) {
+          const px = cx + curveX[n] * scale;
+          const py = cy - curveY[n] * scale;
+          if (n === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        if (close) ctx.closePath();
+        ctx.stroke();
+      }
+
+      function ensureStatic() {
+        if (!palette) palette = readPalette();
+        if (staticReady && !staticDirty) return;
+        if (!view.w || !view.h) return;
+
+        const sctx = staticCanvas.getContext("2d");
+        const { w, h, dpr, scale, cx, cy } = view;
+        sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        sctx.clearRect(0, 0, w, h);
+        sctx.fillStyle = palette.bg;
+        sctx.fillRect(0, 0, w, h);
+
+        // Crosshair
+        sctx.save();
+        sctx.strokeStyle = palette.fg;
+        sctx.globalAlpha = 0.08;
+        sctx.lineWidth = 1;
+        sctx.beginPath();
+        sctx.moveTo(cx, 0);
+        sctx.lineTo(cx, h);
+        sctx.moveTo(0, cy);
+        sctx.lineTo(w, cy);
+        sctx.stroke();
+        sctx.restore();
+
+        if (loaded && data && curveX) {
+          // Reference outline, broken at jump samples
+          sctx.save();
+          sctx.strokeStyle = palette.fg;
+          sctx.globalAlpha = 0.22;
+          sctx.lineWidth = 1;
+          sctx.lineJoin = "round";
+          traceOutline(sctx, pathX, pathY, jumps, N, cx, cy, scale);
+          sctx.restore();
+
+          // Full K-circle reconstruction, continuous around the tour
+          sctx.save();
+          sctx.strokeStyle = palette.fg;
+          sctx.globalAlpha = 0.35;
+          sctx.lineWidth = 1.1;
+          sctx.lineJoin = "round";
+          traceReconstruction(sctx, N, true, cx, cy, scale);
+          sctx.restore();
+        }
+
+        staticDirty = false;
+        staticReady = true;
+      }
+
+      function draw() {
+        if (!palette) palette = readPalette();
+        if (!view.w || !view.h) {
+          if (!resizeCanvas()) return;
+        }
+        ensureStatic();
+
+        const ctx = canvas.getContext("2d");
+        const { dpr, scale, cx, cy } = view;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(staticCanvas, 0, 0);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        if (!loaded || !data || !curveX) return;
+
+        ensureCurve(K);
+        const t = Math.max(0, Math.min(1, theta / TAU));
+
+        // Bright traced part of the K-circle reconstruction
+        const tracedCount = Math.min(N, Math.floor(t * N) + 1);
+        if (tracedCount > 0) {
+          ctx.save();
+          ctx.strokeStyle = palette.accent;
+          ctx.globalAlpha = 0.9;
+          ctx.lineWidth = 1.8;
+          ctx.lineJoin = "round";
+          ctx.lineCap = "round";
+          traceReconstruction(ctx, tracedCount, false, cx, cy, scale);
+          ctx.restore();
+        }
+
+        // Chain of K circles and arms at theta
+        let x = 0;
+        let y = 0;
+        ctx.save();
+        for (let i = 0; i < K; i++) {
+          const c = coeffs[i];
+          const angle = c.k * theta + c.phase;
+          const dx = c.radius * Math.cos(angle);
+          const dy = c.radius * Math.sin(angle);
+          const centerXpx = cx + x * scale;
+          const centerYpx = cy - y * scale;
+          const isSelected = i === K - 1;
+          const strong = i < 6;
+
+          ctx.beginPath();
+          ctx.arc(centerXpx, centerYpx, c.radius * scale, 0, TAU);
+          ctx.lineWidth = isSelected ? 1.6 : strong ? 1.1 : 0.7;
+          ctx.globalAlpha = isSelected ? 0.95 : strong ? 0.42 : 0.18;
+          ctx.strokeStyle = isSelected ? palette.accent : palette.fg;
+          ctx.stroke();
+
+          x += dx;
+          y += dy;
+          const tipX = cx + x * scale;
+          const tipY = cy - y * scale;
+
+          ctx.beginPath();
+          ctx.moveTo(centerXpx, centerYpx);
+          ctx.lineTo(tipX, tipY);
+          ctx.lineWidth = isSelected ? 1.6 : strong ? 1.0 : 0.6;
+          ctx.globalAlpha = isSelected ? 0.95 : strong ? 0.38 : 0.15;
+          ctx.strokeStyle = isSelected ? palette.accent : palette.fg;
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Pen tip with a background-colored ring
+        const penX = cx + x * scale;
+        const penY = cy - y * scale;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(penX, penY, 6, 0, TAU);
+        ctx.fillStyle = palette.bg;
+        ctx.globalAlpha = 1;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(penX, penY, 3.5, 0, TAU);
+        ctx.fillStyle = palette.fg;
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function tick(ts) {
+        raf = 0;
+        if (!root.isConnected) {
+          playing = false;
+          growing = false;
+          updateToggleButtons();
+          return;
+        }
+        if (!loaded) return;
+
+        const dt = lastTs
+          ? Math.min(Math.max((ts - lastTs) / 1000, 0), 0.05)
+          : 0;
+        lastTs = ts;
+        let changed = false;
+
+        if (growing) {
+          buildAcc += dt * 30;
+          const add = Math.floor(buildAcc);
+          if (add > 0) {
+            buildAcc -= add;
+            const nextK = Math.min(KMAX, K + add);
+            if (nextK !== K) {
+              setK(nextK, { draw: false });
+              changed = true;
+            }
+            if (K >= KMAX) {
+              growing = false;
+              buildAcc = 0;
+              updateToggleButtons();
+              changed = true;
+            }
+          }
+        }
+
+        if (playing) {
+          theta += (dt * TAU) / TOUR_SECONDS;
+          if (theta >= TAU) theta -= TAU;
+          updateTimeUI();
+          changed = true;
+        }
+
+        if (changed || staticDirty) draw();
+
+        if (playing || growing) {
+          raf = requestAnimationFrame(tick);
+        } else {
+          lastTs = 0;
+        }
+      }
+
+      function ensureAnimation() {
+        if (!raf && (playing || growing)) {
+          lastTs = 0;
+          raf = requestAnimationFrame(tick);
+        }
+      }
+
+      function enableControls() {
+        allControls.forEach(el => {
+          if (el) el.disabled = false;
+        });
+      }
+
+      kInput.addEventListener("input", () => {
+        if (!loaded) return;
+        stopGrowth();
+        setK(parseInt(kInput.value, 10));
+      });
+
+      tInput.addEventListener("input", () => {
+        if (!loaded) return;
+        theta = tInput.valueAsNumber * TAU;
+        playing = false;
+        updateToggleButtons();
+        updateTimeUI();
+        draw();
+      });
+
+      playTourBtn.addEventListener("click", () => {
+        if (!loaded) return;
+        if (playing) {
+          playing = false;
+          updateToggleButtons();
+          return;
+        }
+        if (tInput.valueAsNumber >= 1 || theta >= TAU - 1e-9) {
+          theta = 0;
+          updateTimeUI();
+          draw();
+        }
+        playing = true;
+        updateToggleButtons();
+        ensureAnimation();
+      });
+
+      playBuildBtn.addEventListener("click", () => {
+        if (!loaded) return;
+        if (growing) {
+          stopGrowth();
+          return;
+        }
+        if (K >= KMAX) setK(1);
+        growing = true;
+        buildAcc = 0;
+        playing = true;
+        updateToggleButtons();
+        ensureAnimation();
+      });
+
+      k1Btn.addEventListener("click", () => {
+        if (!loaded) return;
+        stopGrowth();
+        setK(1);
+      });
+
+      k240Btn.addEventListener("click", () => {
+        if (!loaded) return;
+        stopGrowth();
+        setK(KMAX);
+      });
+
+      if (tableRoot) {
+        tableRoot.addEventListener("click", event => {
+          if (!loaded) return;
+          const target = event.target;
+          const tr =
+            target && target.closest ? target.closest("tbody tr") : null;
+          if (!tr || !tableRoot.contains(tr)) return;
+          const firstCell = tr.cells && tr.cells[0];
+          const rank = firstCell
+            ? parseInt(firstCell.textContent.trim(), 10)
+            : NaN;
+          if (!Number.isInteger(rank) || rank < 1 || rank > KMAX) return;
+
+          stopGrowth();
+          setK(rank);
+          statusEl.textContent = "Rank " + rank + " loaded into the figure.";
+
+          const rect = canvas.getBoundingClientRect();
+          const vh =
+            window.innerHeight || document.documentElement.clientHeight;
+          const vw = window.innerWidth || document.documentElement.clientWidth;
+          const fullyVisible =
+            rect.top >= 0 &&
+            rect.bottom <= vh &&
+            rect.left >= 0 &&
+            rect.right <= vw;
+          if (!fullyVisible) {
+            const reduce = window.matchMedia(
+              "(prefers-reduced-motion: reduce)"
+            ).matches;
+            canvas.scrollIntoView({
+              behavior: reduce ? "instant" : "smooth",
+              block: "center",
+            });
+          }
+        });
+      }
+
+      // Theme changes redraw the canvas with the new palette.
+      const themeObserver = new MutationObserver(() => {
+        if (!root.isConnected) {
+          themeObserver.disconnect();
+          return;
+        }
+        palette = readPalette();
+        staticDirty = true;
+        draw();
+      });
+      themeObserver.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["data-theme"],
+      });
+
+      // Resize handling
+      if (typeof ResizeObserver !== "undefined") {
+        const resizeObserver = new ResizeObserver(() => {
+          if (!root.isConnected) {
+            resizeObserver.disconnect();
+            return;
+          }
+          if (resizeCanvas()) {
+            staticDirty = true;
+            draw();
+          }
+        });
+        resizeObserver.observe(canvas);
+      } else {
+        window.addEventListener("resize", () => {
+          if (resizeCanvas()) {
+            staticDirty = true;
+            draw();
+          }
+        });
+      }
+
+      palette = readPalette();
+      resizeCanvas();
+      updateTimeUI();
+      updateToggleButtons();
+      updateCanvasLabel();
+      draw();
+
+      fetch("/data/huang-fourier.json")
+        .then(response => {
+          if (!response.ok) {
+            throw new Error("HTTP " + response.status);
+          }
+          return response.json();
+        })
+        .then(json => {
+          if (!root.isConnected) return;
+          data = json;
+          pathX = Float64Array.from(json.path.x);
+          pathY = Float64Array.from(json.path.y);
+          jumps = json.path.jump;
+          coeffs = json.coeffs;
+          totalEnergy = json.totalEnergy;
+
+          COS = new Float64Array(N);
+          SIN = new Float64Array(N);
+          for (let n = 0; n < N; n++) {
+            const angle = (TAU * n) / N;
+            COS[n] = Math.cos(angle);
+            SIN[n] = Math.sin(angle);
+          }
+          curveX = new Float64Array(N);
+          curveY = new Float64Array(N);
+          curveK = 0;
+
+          prefixEnergy = new Float64Array(KMAX + 1);
+          centerX = new Float64Array(KMAX);
+          centerY = new Float64Array(KMAX);
+          let sumRe = 0;
+          let sumIm = 0;
+          for (let i = 0; i < KMAX; i++) {
+            const c = coeffs[i];
+            prefixEnergy[i + 1] = prefixEnergy[i] + c.radius * c.radius;
+            centerX[i] = sumRe;
+            centerY[i] = sumIm;
+            sumRe += c.re;
+            sumIm += c.im;
+          }
+
+          loaded = true;
+          statusEl.textContent = "";
+          enableControls();
+          setK(24);
+        })
+        .catch(() => {
+          if (!root.isConnected) return;
+          statusEl.textContent =
+            "Could not load /data/huang-fourier.json; the figure is unavailable.";
+        });
+    })();
+  </script>
+</figure>
+
+<style>
+  .epicycle-top {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+  }
+
+  .epicycle-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem 1.5rem;
+  }
+
+  .epicycle-control-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.75rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    color: var(--foreground);
+  }
+
+  .epicycle-control output {
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .epicycle-control input[type="range"] {
+    width: 100%;
+    margin-top: 0.35rem;
+    accent-color: var(--accent);
+  }
+
+  .epicycle-control input[type="range"]:disabled {
+    opacity: 0.5;
+  }
+
+  .epicycle-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .epicycle-btn {
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+    background: var(--background);
+    color: var(--foreground);
+    padding: 0.35rem 0.7rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    line-height: 1.4;
+  }
+
+  .epicycle-btn:hover:not(:disabled) {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+
+  .epicycle-btn[aria-pressed="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--background);
+  }
+
+  .epicycle-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .epicycle-stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 1rem;
+    align-items: start;
+  }
+
+  .epicycle-canvas-wrap {
+    min-width: 0;
+  }
+
+  .epicycle-canvas {
+    display: block;
+    width: 100%;
+    height: 400px;
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+  }
+
+  .epicycle-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.9rem;
+    margin: 0.6rem 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.7rem;
+    color: var(--foreground);
+  }
+
+  .epicycle-legend li {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin: 0;
+  }
+
+  .swatch {
+    display: inline-block;
+    width: 1rem;
+    height: 0;
+    border-top: 2px solid var(--foreground);
+  }
+
+  .swatch-outline {
+    opacity: 0.22;
+  }
+
+  .swatch-recon {
+    opacity: 0.35;
+  }
+
+  .swatch-traced {
+    border-top-color: var(--accent);
+    opacity: 0.9;
+  }
+
+  .swatch-chain {
+    opacity: 0.42;
+  }
+
+  .swatch-tip {
+    width: 0.45rem;
+    height: 0.45rem;
+    border: 1px solid var(--background);
+    border-radius: 999px;
+    background: var(--foreground);
+  }
+
+  .epicycle-status {
+    min-height: 1.2em;
+    margin: 0.5rem 0 0;
+    font-size: 0.75rem;
+    color: var(--foreground);
+  }
+
+  .epicycle-readout {
+    min-width: 0;
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+    background: var(--background);
+    padding: 0.75rem;
+  }
+
+  .epicycle-readout-title {
+    margin: 0 0 0.6rem;
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--foreground);
+  }
+
+  .epicycle-params {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    margin: 0;
+  }
+
+  .epicycle-param {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.75rem;
+    font-size: 0.72rem;
+    line-height: 1.35;
+  }
+
+  .epicycle-param dt {
+    color: color-mix(in srgb, var(--foreground) 62%, transparent);
+    margin: 0;
+  }
+
+  .epicycle-param dd {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    color: var(--foreground);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .epicycle-param-rank {
+    margin-top: 0.35rem;
+    padding-top: 0.4rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .epicycle-caption {
+    display: block;
+    border-top: 1px solid var(--border);
+    padding: 0.85rem 1rem;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    color: var(--foreground);
+    opacity: 0.75;
+  }
+
+  .epicycle-caption code {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+  }
+
+  .epicycle-caption a {
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-style: dashed;
+    text-underline-offset: 2px;
+  }
+
+  .epicycle-caption a:hover {
+    color: var(--accent);
+  }
+
+  .epicycle-table-section {
+    border-top: 1px solid var(--border);
+    padding: 1rem;
+  }
+
+  .epicycle-table-section h3 {
+    margin: 0 0 0.35rem;
+    font-size: 0.95rem;
+    font-weight: 600;
+    font-style: normal;
+    color: var(--foreground);
+  }
+
+  .epicycle-table-note {
+    margin: 0;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    color: color-mix(in srgb, var(--foreground) 72%, transparent);
+  }
+
+  @media (max-width: 899px) {
+    .epicycle-stage {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .epicycle-canvas {
+      height: 300px;
+    }
+
+    .epicycle-controls {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  :global(#huang-fourier-coeffs) {
+    margin-top: 0.75rem;
+    margin-bottom: 0;
+  }
+
+  :global(#huang-fourier-coeffs .dataTables_wrapper) {
+    color: var(--foreground);
+  }
+
+  :global(#huang-fourier-coeffs .dataTables_wrapper .dataTables_length),
+  :global(#huang-fourier-coeffs .dataTables_wrapper .dataTables_filter),
+  :global(#huang-fourier-coeffs .dataTables_wrapper .dataTables_info),
+  :global(#huang-fourier-coeffs .dataTables_wrapper .dataTables_paginate) {
+    color: var(--foreground);
+  }
+
+  :global(#huang-fourier-coeffs .dataTables_wrapper .dataTables_filter input),
+  :global(#huang-fourier-coeffs .dataTables_wrapper .dataTables_length select) {
+    color: var(--foreground);
+    background-color: var(--background);
+    border: 1px solid var(--border);
+    border-radius: 0.25rem;
+    padding: 0.15rem 0.35rem;
+  }
+
+  :global(#huang-fourier-coeffs table.dataTable) {
+    color: var(--foreground);
+    border-color: var(--border);
+  }
+
+  :global(#huang-fourier-coeffs table.dataTable thead th),
+  :global(#huang-fourier-coeffs table.dataTable tbody td) {
+    border-color: var(--border) !important;
+    color: var(--foreground);
+  }
+
+  :global(#huang-fourier-coeffs table.dataTable tbody tr) {
+    cursor: pointer;
+  }
+
+  :global(#huang-fourier-coeffs table.dataTable tbody tr:hover) {
+    background-color: color-mix(in srgb, var(--muted) 45%, transparent);
+  }
+
+  :global(
+    #huang-fourier-coeffs
+      .dataTables_wrapper
+      .dataTables_paginate
+      .paginate_button
+  ) {
+    color: var(--foreground) !important;
+    border: 1px solid var(--border);
+    background: var(--background);
+  }
+
+  :global(
+    #huang-fourier-coeffs
+      .dataTables_wrapper
+      .dataTables_paginate
+      .paginate_button.current
+  ),
+  :global(
+    #huang-fourier-coeffs
+      .dataTables_wrapper
+      .dataTables_paginate
+      .paginate_button.current:hover
+  ) {
+    color: var(--background) !important;
+    background: var(--accent) !important;
+    border-color: var(--accent) !important;
+  }
+
+  :global(
+    #huang-fourier-coeffs
+      .dataTables_wrapper
+      .dataTables_paginate
+      .paginate_button.disabled
+  ),
+  :global(
+    #huang-fourier-coeffs
+      .dataTables_wrapper
+      .dataTables_paginate
+      .paginate_button.disabled:hover
+  ) {
+    color: color-mix(in srgb, var(--foreground) 40%, transparent) !important;
+    background: var(--background) !important;
+    border-color: var(--border) !important;
+  }
+</style>
