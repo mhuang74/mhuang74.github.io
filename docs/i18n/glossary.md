@@ -81,6 +81,7 @@ Tag slugs stay English (`slugifyStr(EnglishTag)`); labels come from `src/i18n/ta
 | lyrics | 歌詞 |
 | machine-learning | 機器學習 |
 | macos | macOS |
+| math | 數學 |
 | music | 音樂 |
 | nextjs | Next.js |
 | offline | 離線 |
@@ -90,6 +91,7 @@ Tag slugs stay English (`slugifyStr(EnglishTag)`); labels come from `src/i18n/ta
 | rust | Rust |
 | stream-of-worship | Stream of Worship |
 | table | 表格 |
+| visualization | 視覺化 |
 | web | 網站開發 |
 | worship | 敬拜 |
 | zola | Zola |
