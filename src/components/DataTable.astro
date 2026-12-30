@@ -46,70 +46,175 @@ const { id, dataUrl, pageLength = 10, order = "desc" } = Astro.props;
     return result;
   }
 
-  function initDataTable() {
-    if (!document.getElementById(id)) return;
-    if (typeof jQuery !== "undefined" && jQuery.fn.DataTable) {
-      jQuery.ajax({
-        url: dataUrl,
-        dataType: "text",
-        success: function (data) {
-          // Parse CSV data
-          const lines = data.split("\n").filter(function (line) {
-            return line.trim();
-          });
-          const headers = parseCSVLine(lines[0]);
-
-          // Create table HTML
-          let tableHtml =
-            '<table id="' +
-            id +
-            '-table" class="display" style="width:100%"><thead><tr>';
-          headers.forEach(function (header) {
-            tableHtml += "<th>" + header.trim() + "</th>";
-          });
-          tableHtml += "</tr></thead><tbody>";
-
-          // Add data rows
-          for (let i = 1; i < lines.length; i++) {
-            const cells = parseCSVLine(lines[i]);
-            if (cells.length === headers.length) {
-              tableHtml += "<tr>";
-              cells.forEach(function (cell) {
-                // Escape HTML to prevent XSS
-                const escaped = cell
-                  .replace(/&/g, "&amp;")
-                  .replace(/</g, "&lt;")
-                  .replace(/>/g, "&gt;")
-                  .replace(/"/g, "&quot;");
-                tableHtml += "<td>" + escaped + "</td>";
-              });
-              tableHtml += "</tr>";
-            }
-          }
-          tableHtml += "</tbody></table>";
-
-          // Insert table into container
-          jQuery("#" + id).html(tableHtml);
-
-          // Initialize DataTable (destroy handles re-init on repeat visits)
-          jQuery("#" + id + "-table").DataTable({
-            destroy: true,
-            pageLength: pageLength,
-            order: [[0, order]],
-            responsive: true,
-            scrollX: true,
-          });
-        },
-        error: function (_xhr, _status, error) {
-          // eslint-disable-next-line no-console
-          console.error("Error loading data:", error);
-          jQuery("#" + id).html(
-            '<p style="color: red;">Error loading table data. Please check the data URL.</p>'
-          );
-        },
+  function parseCsvText(text) {
+    const lines = String(text || "")
+      .split("\n")
+      .filter(function (line) {
+        return line.trim();
       });
+    if (!lines.length) return { headers: [], rows: [] };
+    const headers = parseCSVLine(lines[0]).map(function (header) {
+      return header.trim();
+    });
+    const rows = [];
+    for (let i = 1; i < lines.length; i++) {
+      const cells = parseCSVLine(lines[i]);
+      if (cells.length === headers.length) rows.push(cells);
+    }
+    return { headers: headers, rows: rows };
+  }
+
+  function escapeHtml(value) {
+    return String(value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function renderTable(headers, rows) {
+    const container = document.getElementById(id);
+    if (!container) return;
+
+    const oldTable = container.querySelector("table");
+    if (
+      oldTable &&
+      typeof jQuery !== "undefined" &&
+      jQuery.fn &&
+      jQuery.fn.DataTable &&
+      jQuery.fn.DataTable.isDataTable &&
+      jQuery.fn.DataTable.isDataTable(oldTable)
+    ) {
+      try {
+        jQuery(oldTable).DataTable().destroy();
+      } catch (err) {
+        // eslint-disable-next-line no-console
+        console.error("Failed to destroy DataTable:", err);
+      }
+    }
+
+    let tableHtml =
+      '<table id="' +
+      id +
+      '-table" class="display" style="width:100%"><thead><tr>';
+    headers.forEach(function (header) {
+      tableHtml += "<th>" + escapeHtml(String(header).trim()) + "</th>";
+    });
+    tableHtml += "</tr></thead><tbody>";
+    rows.forEach(function (row) {
+      tableHtml += "<tr>";
+      row.forEach(function (cell) {
+        tableHtml += "<td>" + escapeHtml(cell) + "</td>";
+      });
+      tableHtml += "</tr>";
+    });
+    tableHtml += "</tbody></table>";
+    container.innerHTML = tableHtml;
+
+    if (typeof jQuery !== "undefined" && jQuery.fn && jQuery.fn.DataTable) {
+      try {
+        jQuery("#" + id + "-table").DataTable({
+          destroy: true,
+          pageLength: pageLength,
+          order: [[0, order]],
+          responsive: true,
+          scrollX: true,
+        });
+      } catch (err) {
+        // Plain semantic table stays in place if DataTables fails.
+        // eslint-disable-next-line no-console
+        console.error("Failed to initialise DataTable:", err);
+      }
     }
   }
+
+  let requestSeq = 0;
+  let resolveReady;
+  const readyPromise = new Promise(function (resolve) {
+    resolveReady = resolve;
+  });
+
+  function renderLoadError(error) {
+    // eslint-disable-next-line no-console
+    console.error("Error loading data:", error);
+    const container = document.getElementById(id);
+    if (container) {
+      container.innerHTML =
+        '<p style="color: red;">Error loading table data. Please check the data URL.</p>';
+    }
+  }
+
+  function loadFromUrl(url, token) {
+    return new Promise(function (resolve) {
+      if (!document.getElementById(id)) {
+        resolve();
+        return;
+      }
+      function finish() {
+        resolve();
+      }
+      if (typeof jQuery !== "undefined" && jQuery.ajax) {
+        jQuery.ajax({
+          url: url,
+          dataType: "text",
+          success: function (data) {
+            if (token === requestSeq && document.getElementById(id)) {
+              const parsed = parseCsvText(data);
+              renderTable(parsed.headers, parsed.rows);
+            }
+            finish();
+          },
+          error: function (_xhr, _status, error) {
+            if (token === requestSeq) renderLoadError(error);
+            finish();
+          },
+        });
+        return;
+      }
+      fetch(url)
+        .then(function (response) {
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          return response.text();
+        })
+        .then(function (text) {
+          if (token === requestSeq && document.getElementById(id)) {
+            const parsed = parseCsvText(text);
+            renderTable(parsed.headers, parsed.rows);
+          }
+          finish();
+        })
+        .catch(function (error) {
+          if (token === requestSeq) renderLoadError(error);
+          finish();
+        });
+    });
+  }
+
+  function initDataTable() {
+    if (!document.getElementById(id)) return;
+    requestSeq += 1;
+    const token = requestSeq;
+    loadFromUrl(dataUrl, token);
+  }
+
+  // Imperative API for live-updating tables (custom characters, resets).
+  window.__dataTables = window.__dataTables || {};
+  window.__dataTables[id] = {
+    setRows: async function (headers, rows) {
+      await readyPromise;
+      requestSeq += 1;
+      if (!document.getElementById(id)) return;
+      const safeHeaders = Array.isArray(headers) ? headers : [];
+      const safeRows = Array.isArray(rows) ? rows : [];
+      renderTable(safeHeaders, safeRows);
+    },
+    loadUrl: async function (url) {
+      await readyPromise;
+      requestSeq += 1;
+      const token = requestSeq;
+      await loadFromUrl(url, token);
+    },
+  };
 
   // Load jQuery + DataTables on demand instead of globally from the layout.
   // loadClassicScript (Layout.astro) fetches pinned source and evaluates it
@@ -140,11 +245,18 @@ const { id, dataUrl, pageLength = 10, order = "desc" } = Astro.props;
     document.head.appendChild(link);
   }
 
-  libsPromise.then(() => initDataTable());
+  libsPromise.then(function () {
+    // Load the initial CSV before releasing queued imperative updates, so a
+    // character traced while libraries were loading is not overwritten.
+    initDataTable();
+    resolveReady();
+  });
   // document-level listeners survive ClientRouter swaps; re-render on arrival
-  document.addEventListener("astro:after-swap", () =>
-    libsPromise.then(() => initDataTable())
-  );
+  document.addEventListener("astro:after-swap", function () {
+    libsPromise.then(function () {
+      if (document.getElementById(id)) initDataTable();
+    });
+  });
 </script>
 
 <style>
