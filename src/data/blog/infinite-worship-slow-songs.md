@@ -20,8 +20,9 @@ The beat graph and hard cuts are unchanged. This round changed jump selection, t
 ## Both ends of a jump need to line up
 
 The earlier filter was basically checking "is this jump near a lyric boundary? Cool, ship it." Problem: that still left two ways to mess things up:
+
 - The cut drops you in the middle of a prayer sentence
-- You land right after a new line started, so you accidentally play the *previous* line's tail like you forgot what happened
+- You land right after a new line started, so you accidentally play the _previous_ line's tail like you forgot what happened
 
 Now automatic jumps have to make sense at **both** ends. Exit near a lyric line boundary? Check. Land just before a new line starts? Also check. If you can't clear both hurdles, the jump just sits there while playback continues normally.
 
@@ -39,7 +40,7 @@ My first attempt was brutally strict: **only jump between sections of the same t
 
 Turns out we didn't want a remix, we wanted a really rigid MP3 player disguised as one.
 
-The final rule is a **strong preference**, not a wall. Automatic jumps stay lyric-aligned, and lands in the same section (or same-type section) are *much more likely*. But jumps to other sections are still possible. Because life isn't a single verse on loop, and neither is worship.
+The final rule is a **strong preference**, not a wall. Automatic jumps stay lyric-aligned, and lands in the same section (or same-type section) are _much more likely_. But jumps to other sections are still possible. Because life isn't a single verse on loop, and neither is worship.
 
 Takeaway: metadata should whisper "hey, this would be nice," not scream "I WILL NOT ALLOW IT."
 
@@ -47,13 +48,14 @@ Takeaway: metadata should whisper "hey, this would be nice," not scream "I WILL 
 
 You know when you're stuck in a song loop and suddenly realize "wait, I've heard this exact stretch three times in a row?" That's landing fatigue, and it's real. Our player now tracks it too.
 
-Every time a beat is used as an automatic landing, it gets a little tired. "I just landed here, give me a break!" So it becomes less likely to be picked again. Manual jumps don't add fatigue because you *want* to hear this part again. And a restart clears the fatigue counter because fresh start, fresh energy.
+Every time a beat is used as an automatic landing, it gets a little tired. "I just landed here, give me a break!" So it becomes less likely to be picked again. Manual jumps don't add fatigue because you _want_ to hear this part again. And a restart clears the fatigue counter because fresh start, fresh energy.
 
 **Stretch limit:** The player won't let the same stretch of the song repeat too many times in a row before forcing it to land somewhere else. Your brain's sanity is appreciated.
 
 **Hot loop detection:** This watches the last few minutes of actual playback. If too much of that time was spent in a tiny part of the song, the player says "cool story, but I'm shutting down automatic jumps until you take control." Pausing doesn't count toward this timer because silence isn't a loop. The cutoff lasts until you do a manual jump, seek, restart, stop, or the song hits the end crossfade.
 
 These mechanisms handle two different failure modes:
+
 - **Fatigue:** makes loops less likely to form in the first place
 - **Stretch limit + hot loop:** cleans up the mess when you still end up in a tiny loop anyway
 
@@ -71,7 +73,7 @@ The crossfade itself is the song's ending overlapping back into the start. Its l
 
 Okay, fine. You want to tweak things. I get it. Some of us live on 45% remix level, others need 80% just to feel human.
 
-**Remix Level** is always visible because it's *The Big Knob*. The other five controls live in the collapsible **Advanced** section. Changes apply live to the playing engine so you can hear the difference immediately. The web player keeps settings for the current session and doesn't persist them across reloads because we're not trying to trap you in your own configuration.
+**Remix Level** is always visible because it's _The Big Knob_. The other five controls live in the collapsible **Advanced** section. Changes apply live to the playing engine so you can hear the difference immediately. The web player keeps settings for the current session and doesn't persist them across reloads because we're not trying to trap you in your own configuration.
 
 | Control                  | Default | What it changes                                        |
 | ------------------------ | ------: | ------------------------------------------------------ |
@@ -101,6 +103,7 @@ Remember when we talked about the analysis taking minutes instead of millisecond
 So now when you import a song from the catalog, Infinite Worship just **copies the cached grid** instead of re-detecting everything like it's 2010. If the grid is missing or invalid (extremely rare), the worker falls back to the local detector. Because the cached grid is timed against the original recording and our analysis trims leading silence, the worker shifts it to match. It's like taking someone else's GPS route and just nudging it a few meters.
 
 **The numbers** (because we care about your patience):
+
 - 4-minute song: from ~2 minutes → **~1 minute**
 - 10-minute song: from ~5 minutes → **under 2 minutes**
 - Beat counts: essentially the same (we didn't cheat)
@@ -118,6 +121,6 @@ We tried calling Modal directly from Infinite Worship's worker. It failed. Uploa
 
 **Showing the lyric line changes how a jump feels.** When people see the current line and section, a boundary-aligned jump reads as an **intentional transition** instead of a glitch. It's a stronger step toward deeper worship than an audio-only loop.
 
-One question stays open: **slow, sparse songs still produce fewer interchangeable beats.** Metadata can improve *which* jumps get chosen, but it can't invent candidates that don't exist. Some songs just aren't built for infinity, and that's okay.
+One question stays open: **slow, sparse songs still produce fewer interchangeable beats.** Metadata can improve _which_ jumps get chosen, but it can't invent candidates that don't exist. Some songs just aren't built for infinity, and that's okay.
 
 The app lives at [Infinite Worship](https://infinite-worship.michaelhuang.xyz/), and the source code is in [the repository](https://github.com/mhuang74/infinite-worship).
