@@ -88,13 +88,15 @@ Tweak at your own discretion. (Or don't. We won't judge.)
 
 ## Sing along mode
 
-A microphone icon labelled Fullscreen Lyrics opens the Fullscreen Lyrics & Visualization overlay. I call it sing-along mode. It opens only while a song is playing.
+Tap the microphone icon labelled **Fullscreen Lyrics** to open the Fullscreen Lyrics & Visualization overlay—the one I call sing-along mode. It only opens while a song is playing.
 
-The ring is built from the song's beats. A moving glow marks the current beat, and a curved arc appears when a jump happens. Beats that keep repeating grow and brighten. One lyric line appears at a time, chosen from the audio position so it stays right across jumps. The current song section, such as Chorus, sits above the lyric line; songs without sections show no label. On phones the lyric moves above the ring in portrait and beside it in landscape.
+The ring is built from the song's beats. A moving glow marks the current beat, and a curved arc shows up whenever a jump happens. Beats that keep repeating get bigger and brighter. One lyric line appears at a time, picked from the audio position so it stays right across jumps. The current song section—Chorus, for example—sits above the lyric line; songs without sections show no label. On phones the lyric moves above the ring in portrait and beside it in landscape.
 
-Tap a tile on the ring to jump there. Tap the surface to pause or resume, and pause dims the view. Manual jumps bypass the automatic-jump rules.
+![Fullscreen sing-along mode showing the beat ring, current song section, and active lyric line](/images/infinite-worship-full-screen-mode.png)
 
-Showing the lyric is a powerful way to move toward deeper worship. When someone can see the current line and section, a jump that lands on a new line and returns to the chorus reads as an intentional reprise, not a skip. The visualization also makes it clear why a jump happened and which beats are repeating.
+Tap a tile on the ring to jump there. Tap the surface to pause or resume, and pause dims the view. Manual jumps ignore the automatic-jump rules.
+
+Showing the lyric is a powerful way to move toward deeper worship. When you can see the current line and section, a jump that lands on a new line and returns to the chorus reads as an intentional reprise, not a skip. The visualization also makes it clear why a jump happened and which beats are repeating.
 
 ## Faster catalog imports
 
