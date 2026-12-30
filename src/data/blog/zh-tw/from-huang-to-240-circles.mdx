@@ -1,0 +1,120 @@
+---
+title: "從黃到 240 個圓：用傅立葉本輪畫書法"
+author: Michael Huang
+pubDatetime: 2026-12-30T00:00:00Z
+featured: false
+draft: false
+tags:
+  - infinite-worship
+  - math
+  - visualization
+description: "黃這個字怎麼變成一串旋轉的圓，畫出書法。"
+translationOf: from-huang-to-240-circles
+sourceUpdated: 2026-12-30T00:00:00Z
+---
+
+import EpicycleFigure from "@/components/EpicycleFigure.astro";
+
+Infinite Worship 的 Android 播放檢視會把目前的副歌一次畫一個字。它挑出副歌文字，給每個字一段 10 秒的動畫，預設用 360 個圓。原始碼在[這個 repo](https://github.com/mhuang74/infinite-worship)。
+
+這篇先看「黃」，用同一套做法和 app 內建的 AR PL UKai TW 字型。下面的互動圖也可以輸入其他中文字，在瀏覽器裡重新計算它的路徑、圓和表格。為了讓表格看得清楚，互動圖停在 240 個圓；app 還是用 360 個。
+
+{/* more */}
+
+## 從字到路徑
+
+app 的第一步是描出印刷體字的輪廓。對「黃」來說，就是好幾個封閉的形狀（也就是筆畫），中間留著提筆的小缺口。它把鋸齒狀的像素邊緣平滑掉，再把這些形狀接成一條連續的路徑。
+
+接著它沿著那條路徑，用固定的間隔標記點。照順序走過這些點，就得到動畫跟著走的導覽：10 秒內繞完整個字一圈。
+
+## 把路徑變成圓
+
+傅立葉轉換把這條路徑變成一串旋轉的圓。每個圓有大小和起始角度，各自用不同的速度旋轉。一個圓的圓心接在下一個圓的邊上，最後那個邊就變成筆尖。
+
+最大的圓決定整體形狀。比較小的圓補上細節：轉角、細筆畫，還有提筆的地方。有些圓順時針轉、有些逆時針轉，所以整串可以往兩邊彎。幾個圓只是一個粗略的近似；幾百個就接近這個字了。這就是為什麼 app 用 360 個圓，雖然 240 個看起來已經像「黃」。
+
+## 互動圖
+
+按 **Play tour** 看一次 10 秒的全程，或按 **Play build-up** 讓圓一個一個加上去。可以拖滑桿、跳到第一個或最後一個圓，也可以點表格裡的某一列，把那個圓載入圖裡。
+
+<EpicycleFigure />
+
+要描別的字，把它輸入 **Character** 欄位再按 **Trace**；圖會在瀏覽器裡重新計算那個字的路徑、圓和表格。按 **黃** 按鈕就切回預先算好的「黃」資料。
+
+畫布下方的表格列出全部 240 個圓，由大到小。圖一開始只有一小組圓，並展示隨著加進更多圓，圖形怎麼變好。
+
+app 預設用 360 個圓，轉角和筆畫末端會再銳利一點。可以在 [infinite-worship.michaelhuang.xyz](https://infinite-worship.michaelhuang.xyz/) 看它跑起來。
+
+## 從係數到畫布
+
+整條路徑的虛擬碼，從取樣的輪廓到像素：
+
+```js
+// 1. Path samples: z[n] = x[n] + i·y[n], n = 0 … N−1 (N = 1024).
+//    One tour runs θ from 0 to 2π, so θ = 2π·t over the 10-second loop.
+
+// 2. DFT: one complex coefficient c[k] per integer frequency k.
+const coeffs = [];
+for (let k = -N / 2; k < N / 2; k++) {
+  let re = 0;
+  let im = 0;
+  for (let n = 0; n < N; n++) {
+    const a = (-2 * Math.PI * k * n) / N; // e^(−i·2πkn/N)
+    re += z[n].x * Math.cos(a) - z[n].y * Math.sin(a);
+    im += z[n].x * Math.sin(a) + z[n].y * Math.cos(a);
+  }
+  coeffs.push({ k, re: re / N, im: im / N });
+}
+
+// 3. Coefficient → circle: radius is |c[k]|, phase is arg(c[k]),
+//    and k is the number of turns per tour (its sign gives direction).
+for (const c of coeffs) {
+  c.radius = Math.hypot(c.re, c.im);
+  c.phase = Math.atan2(c.im, c.re);
+}
+coeffs.sort((a, b) => b.radius - a.radius); // keep the top K
+
+// 4. Evaluate the reconstruction at tour angle θ:
+//    z(θ) = Σ c[k]·e^(i·k·θ). Sampling θ around the tour traces the curve.
+function pointAt(coeffs, K, theta) {
+  let x = 0;
+  let y = 0;
+  for (let i = 0; i < K; i++) {
+    const c = coeffs[i];
+    const a = c.k * theta + c.phase;
+    x += c.radius * Math.cos(a);
+    y += c.radius * Math.sin(a);
+  }
+  return { x, y };
+}
+
+// 5. Render the chain: each circle is centered on the previous circle's tip.
+function drawChain(ctx, coeffs, K, theta, cx, cy, scale) {
+  let x = 0;
+  let y = 0;
+  for (let i = 0; i < K; i++) {
+    const c = coeffs[i];
+    const a = c.k * theta + c.phase;
+    const dx = c.radius * Math.cos(a);
+    const dy = c.radius * Math.sin(a);
+
+    const centerX = cx + x * scale;
+    const centerY = cy - y * scale; // canvas y grows down; glyph y grows up
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, c.radius * scale, 0, 2 * Math.PI);
+    ctx.stroke();
+
+    x += dx;
+    y += dy;
+    ctx.beginPath();
+    ctx.moveTo(centerX, centerY);
+    ctx.lineTo(cx + x * scale, cy - y * scale);
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  ctx.arc(cx + x * scale, cy - y * scale, 3.5, 0, 2 * Math.PI);
+  ctx.fill();
+}
+```
+
+圖的 JSON 用同樣的欄位：`k`、`re`、`im`、`radius` 和 `phase`。亮色的 **Traced part** 會算到目前 `t` 為止的取樣點的 `pointAt`，淡淡的背景則在後面畫出完整的參考輪廓和全部 K 個圓的重建。
