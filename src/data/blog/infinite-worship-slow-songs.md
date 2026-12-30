@@ -59,14 +59,14 @@ The crossfade itself is the end of the song that overlaps back into the start. I
 
 Remix Level is always visible. The other five controls live in the collapsible Advanced section. Changes apply live to the playing engine. The web player keeps settings for the current session and does not persist them across reloads.
 
-| Control | Default | What it changes |
-|---|---:|---|
-| Remix Level | 45% | How often the player tries a normal automatic jump. |
-| Shortest jump | 2 bars | How far apart the leaving and landing beats must be. |
-| Cross-fade region length | 5 bars | Nominal length of the closing crossfade region. |
-| Jump-Back Zone | 8 bars | How much of the end is treated as the jump-back zone. |
-| Jump-Back Zone Level | 90% | How often the player tries to jump while in that zone. |
-| Escape Hot Loop After | 3 min | How much audible playback the hot-loop check looks at. |
+| Control                  | Default | What it changes                                        |
+| ------------------------ | ------: | ------------------------------------------------------ |
+| Remix Level              |     45% | How often the player tries a normal automatic jump.    |
+| Shortest jump            |  2 bars | How far apart the leaving and landing beats must be.   |
+| Cross-fade region length |  5 bars | Nominal length of the closing crossfade region.        |
+| Jump-Back Zone           |  8 bars | How much of the end is treated as the jump-back zone.  |
+| Jump-Back Zone Level     |     90% | How often the player tries to jump while in that zone. |
+| Escape Hot Loop After    |   3 min | How much audible playback the hot-loop check looks at. |
 
 ## Sing along mode
 

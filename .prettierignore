@@ -13,3 +13,5 @@
 !eslint.config.js
 !README.md
 public/icons/site.webmanifest
+public/data/huang-fourier.json
+src/styles/ukai-fonts.css
