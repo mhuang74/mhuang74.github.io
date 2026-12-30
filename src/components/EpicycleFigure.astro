@@ -1,5 +1,6 @@
 ---
 import DataTable from "@/components/DataTable.astro";
+import "@/styles/ukai-fonts.css";
 ---
 
 <figure
@@ -8,6 +9,36 @@ import DataTable from "@/components/DataTable.astro";
 >
   <div class="p-4">
     <div class="epicycle-top">
+      <form id="epicycle-char-form" class="epicycle-char-form">
+        <label for="epicycle-char">Character</label>
+        <input
+          id="epicycle-char"
+          type="text"
+          inputmode="text"
+          autocomplete="off"
+          spellcheck="false"
+          maxlength="8"
+          value="黃"
+          aria-label="Chinese character to trace"
+        />
+        <button
+          id="epicycle-char-submit"
+          type="submit"
+          class="epicycle-btn"
+          disabled
+        >
+          Trace
+        </button>
+        <button
+          id="epicycle-char-reset"
+          type="button"
+          class="epicycle-btn"
+          disabled
+        >
+          黃
+        </button>
+      </form>
+
       <div class="epicycle-controls">
         <div class="epicycle-control">
           <div class="epicycle-control-head">
@@ -155,14 +186,17 @@ import DataTable from "@/components/DataTable.astro";
   </div>
 
   <figcaption class="epicycle-caption">
-    Data for 黃, traced from the app’s bundled AR PL UKai TW font (<a
-      href="/licenses/ARPHICPL.txt">Arphic Public License</a
-    >). The app defaults to 360 circles; this figure caps at 240 so the table
-    stays readable.
+    Data for <span id="epicycle-caption-char">黃</span>, traced from the app’s
+    bundled AR PL UKai TW font (<a href="/licenses/ARPHICPL.txt"
+      >Arphic Public License</a
+    >) using the app’s tracing pipeline; this figure caps at 240 circles so the
+    table stays readable. The app defaults to 360 circles.
   </figcaption>
 
   <div class="epicycle-table-section">
-    <h3 id="all-240-circles">All 240 circles for 黃</h3>
+    <h3 id="all-240-circles">
+      All 240 circles for <span id="epicycle-table-char">黃</span>
+    </h3>
     <p class="epicycle-table-note">
       Circles are listed from largest to smallest. Each row describes one circle
       in the 10-second drawing.
@@ -186,6 +220,21 @@ import DataTable from "@/components/DataTable.astro";
       const TAU = Math.PI * 2;
       const TOUR_SECONDS = 10;
       const KMAX = 240;
+      const CJK_RASTER = 384;
+      const BRIDGE_POINTS = 6;
+      const TABLE_HEADERS = [
+        "Rank",
+        "k (turns/tour)",
+        "Radius (units)",
+        "Phase φ (°)",
+        "Direction",
+        "ω (°/s)",
+        "Period (s)",
+        "Re(c_k)",
+        "Im(c_k)",
+        "Center x (units)",
+        "Center y (units)",
+      ];
 
       const canvas = document.getElementById("epicycle-canvas");
       const staticCanvas = document.createElement("canvas");
@@ -212,6 +261,12 @@ import DataTable from "@/components/DataTable.astro";
       const startVectorEl = document.getElementById("epicycle-start-vector");
       const centerEl = document.getElementById("epicycle-center");
       const tableRoot = document.getElementById("huang-fourier-coeffs");
+      const charForm = document.getElementById("epicycle-char-form");
+      const charInput = document.getElementById("epicycle-char");
+      const charSubmitBtn = document.getElementById("epicycle-char-submit");
+      const charResetBtn = document.getElementById("epicycle-char-reset");
+      const tableCharEl = document.getElementById("epicycle-table-char");
+      const captionCharEl = document.getElementById("epicycle-caption-char");
 
       const allControls = [
         kInput,
@@ -220,9 +275,15 @@ import DataTable from "@/components/DataTable.astro";
         playBuildBtn,
         k1Btn,
         k240Btn,
+        charSubmitBtn,
+        charResetBtn,
       ];
 
       let data = null;
+      let defaultData = null;
+      let currentChar = "黃";
+      const charCache = new Map();
+      let traceSeq = 0;
       let loaded = false;
       let K = 24;
       let theta = 0;
@@ -278,6 +339,11 @@ import DataTable from "@/components/DataTable.astro";
         );
       }
 
+      function fmtFixed(value, digits) {
+        const rounded = Number(value.toFixed(digits));
+        return (rounded === 0 ? 0 : rounded).toFixed(digits);
+      }
+
       function updateTimeUI() {
         const t = Math.max(0, Math.min(1, theta / TAU));
         const text = t.toFixed(3);
@@ -294,7 +360,9 @@ import DataTable from "@/components/DataTable.astro";
         if (!canvas) return;
         canvas.setAttribute(
           "aria-label",
-          "Epicycle drawing of the character 黃 using " +
+          "Epicycle drawing of the character " +
+            currentChar +
+            " using " +
             K +
             " Fourier circle" +
             (K === 1 ? "" : "s") +
@@ -345,7 +413,7 @@ import DataTable from "@/components/DataTable.astro";
         const omegaDeg = 36 * c.k;
         const omegaRad = (omegaDeg * Math.PI) / 180;
 
-        titleEl.textContent = "黃 — " + K + " / 240 circles";
+        titleEl.textContent = currentChar + " — " + K + " / 240 circles";
         rmsEl.textContent = rms.toFixed(4) + " units";
         energyEl.textContent = energyPct.toFixed(4) + "%";
         kParamEl.textContent = String(c.k);
@@ -372,6 +440,729 @@ import DataTable from "@/components/DataTable.astro";
         updateReadout();
         updateCanvasLabel();
         if (!options || options.draw !== false) draw();
+      }
+
+      function stopAnimation() {
+        if (raf) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+        }
+        playing = false;
+        growing = false;
+        buildAcc = 0;
+        lastTs = 0;
+        updateToggleButtons();
+      }
+
+      function clamp(value, min, max) {
+        return Math.min(max, Math.max(min, value));
+      }
+
+      // ------------------------------------------------------------------
+      // Chinese character pipeline (glyph -> contours -> path -> DFT)
+      // Ported from the app's tracing pipeline.
+      // ------------------------------------------------------------------
+      function rasterizeGlyph(char, fontFamily) {
+        const size = CJK_RASTER;
+        const canvas =
+          rasterizeGlyph.canvas ||
+          (rasterizeGlyph.canvas = document.createElement("canvas"));
+        if (canvas.width !== size || canvas.height !== size) {
+          canvas.width = size;
+          canvas.height = size;
+        }
+        const c = canvas.getContext("2d", { willReadFrequently: true });
+        if (!c) return null;
+        c.clearRect(0, 0, size, size);
+        c.fillStyle = "#ffffff";
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        c.font =
+          "400 " +
+          Math.round(size * 0.8) +
+          'px "' +
+          fontFamily +
+          '", "Noto Sans TC Variable", "Noto Serif CJK TC", serif';
+        c.fillText(char, size / 2, size / 2 + size * 0.02);
+        const image = c.getImageData(0, 0, size, size);
+        const data = image.data;
+        const mask = new Uint8Array(size * size);
+        let ink = 0;
+        for (let i = 0, p = 0; i < data.length; i += 4, p += 1) {
+          if (data[i + 3] > 96) {
+            mask[p] = 1;
+            ink += 1;
+          }
+        }
+        if (ink < 40) return null;
+        return { mask, size };
+      }
+
+      function traceMaskContours(mask, width, height) {
+        const segments = [];
+        const at = (x, y) =>
+          x < 0 || y < 0 || x >= width || y >= height ? 0 : mask[y * width + x];
+        for (let y = 0; y < height - 1; y += 1) {
+          for (let x = 0; x < width - 1; x += 1) {
+            const tl = at(x, y);
+            const tr = at(x + 1, y);
+            const br = at(x + 1, y + 1);
+            const bl = at(x, y + 1);
+            const code = tl | (tr << 1) | (br << 2) | (bl << 3);
+            if (code === 0 || code === 15) continue;
+            const top = [x + 0.5, y];
+            const right = [x + 1, y + 0.5];
+            const bottom = [x + 0.5, y + 1];
+            const left = [x, y + 0.5];
+            const add = (a, b) => segments.push([a[0], a[1], b[0], b[1]]);
+            switch (code) {
+              case 1:
+                add(left, top);
+                break;
+              case 2:
+                add(top, right);
+                break;
+              case 3:
+                add(left, right);
+                break;
+              case 4:
+                add(right, bottom);
+                break;
+              case 5:
+                add(left, top);
+                add(right, bottom);
+                break;
+              case 6:
+                add(top, bottom);
+                break;
+              case 7:
+                add(left, bottom);
+                break;
+              case 8:
+                add(bottom, left);
+                break;
+              case 9:
+                add(top, bottom);
+                break;
+              case 10:
+                add(top, right);
+                add(bottom, left);
+                break;
+              case 11:
+                add(right, bottom);
+                break;
+              case 12:
+                add(left, right);
+                break;
+              case 13:
+                add(top, right);
+                break;
+              case 14:
+                add(left, top);
+                break;
+              default:
+                break;
+            }
+          }
+        }
+
+        const keyOf = (x, y) => `${Math.round(x * 2)},${Math.round(y * 2)}`;
+        const adjacency = new Map();
+        segments.forEach((segment, index) => {
+          const k1 = keyOf(segment[0], segment[1]);
+          const k2 = keyOf(segment[2], segment[3]);
+          if (!adjacency.has(k1)) adjacency.set(k1, []);
+          if (!adjacency.has(k2)) adjacency.set(k2, []);
+          adjacency.get(k1).push({ index, toward: k2 });
+          adjacency.get(k2).push({ index, toward: k1 });
+        });
+
+        const used = new Uint8Array(segments.length);
+        const loops = [];
+        for (let start = 0; start < segments.length; start += 1) {
+          if (used[start]) continue;
+          used[start] = 1;
+          const points = [
+            [segments[start][0], segments[start][1]],
+            [segments[start][2], segments[start][3]],
+          ];
+          const startKey = keyOf(segments[start][0], segments[start][1]);
+          let currentKey = keyOf(segments[start][2], segments[start][3]);
+          let guard = 0;
+          while (guard < segments.length * 2) {
+            guard += 1;
+            const options = adjacency.get(currentKey) || [];
+            let next = null;
+            for (const option of options) {
+              if (!used[option.index]) {
+                next = option;
+                break;
+              }
+            }
+            if (!next) break;
+            used[next.index] = 1;
+            const segment = segments[next.index];
+            const exitIsFirst =
+              keyOf(segment[0], segment[1]) === next.toward;
+            const px = exitIsFirst ? segment[0] : segment[2];
+            const py = exitIsFirst ? segment[1] : segment[3];
+            points.push([px, py]);
+            currentKey = keyOf(px, py);
+            if (currentKey === startKey) break;
+          }
+          if (points.length >= 8) loops.push(points);
+        }
+        return loops;
+      }
+
+      function smoothClosed(points, passes) {
+        let pts = points;
+        for (let pass = 0; pass < passes; pass += 1) {
+          const closed =
+            pts.length > 1 &&
+            Math.hypot(
+              pts[0][0] - pts[pts.length - 1][0],
+              pts[0][1] - pts[pts.length - 1][1]
+            ) < 1e-6;
+          const n = closed ? pts.length - 1 : pts.length;
+          const out = new Array(closed ? pts.length : n);
+          for (let i = 0; i < n; i += 1) {
+            const a = pts[(i - 1 + n) % n];
+            const b = pts[i];
+            const c = pts[(i + 1) % n];
+            out[i] = [
+              a[0] * 0.25 + b[0] * 0.5 + c[0] * 0.25,
+              a[1] * 0.25 + b[1] * 0.5 + c[1] * 0.25,
+            ];
+          }
+          if (closed) out[n] = out[0];
+          pts = out;
+        }
+        return pts;
+      }
+
+      function contourSpan(contour) {
+        let minX = Infinity;
+        let maxX = -Infinity;
+        let minY = Infinity;
+        let maxY = -Infinity;
+        for (const [x, y] of contour) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+        return Math.hypot(maxX - minX, maxY - minY);
+      }
+
+      function orderContours(contours) {
+        if (contours.length < 2) return contours.map(contour => contour.slice());
+        const remaining = contours.slice();
+        let startIndex = 0;
+        let bestSpan = -1;
+        for (let i = 0; i < remaining.length; i += 1) {
+          const span = contourSpan(remaining[i]);
+          if (span > bestSpan) {
+            bestSpan = span;
+            startIndex = i;
+          }
+        }
+        const ordered = [];
+        const first = remaining.splice(startIndex, 1)[0];
+        ordered.push(first);
+        let end = first[first.length - 1];
+        while (remaining.length) {
+          let bestIndex = 0;
+          let bestPoint = 0;
+          let bestDistance = Infinity;
+          for (let i = 0; i < remaining.length; i += 1) {
+            const contour = remaining[i];
+            for (let j = 0; j < contour.length - 1; j += 2) {
+              const d = Math.hypot(
+                contour[j][0] - end[0],
+                contour[j][1] - end[1]
+              );
+              if (d < bestDistance) {
+                bestDistance = d;
+                bestIndex = i;
+                bestPoint = j;
+              }
+            }
+          }
+          const next = remaining.splice(bestIndex, 1)[0];
+          const rotated = next
+            .slice(bestPoint)
+            .concat(next.slice(0, bestPoint + 1));
+          ordered.push(rotated);
+          end = rotated[rotated.length - 1];
+        }
+        return ordered;
+      }
+
+      function samplePolyline(info, distance) {
+        const { points, cumulative, length } = info;
+        const target = clamp(distance, 0, length);
+        let low = 0;
+        let high = cumulative.length - 1;
+        while (low < high) {
+          const mid = (low + high) >> 1;
+          if (cumulative[mid] < target) {
+            low = mid + 1;
+          } else {
+            high = mid;
+          }
+        }
+        const index = Math.max(1, low);
+        const startDistance = cumulative[index - 1];
+        const endDistance = cumulative[index];
+        const segmentLength = endDistance - startDistance;
+        const t =
+          segmentLength > 1e-9 ? (target - startDistance) / segmentLength : 0;
+        const start = points[index - 1];
+        const end = points[index] || start;
+        return [
+          start[0] + (end[0] - start[0]) * t,
+          start[1] + (end[1] - start[1]) * t,
+        ];
+      }
+
+      function resampleStrokes(strokes, targetCount) {
+        const infos = [];
+        for (const stroke of strokes) {
+          const cumulative = [0];
+          for (let i = 1; i < stroke.length; i += 1) {
+            cumulative.push(
+              cumulative[i - 1] +
+                Math.hypot(
+                  stroke[i][0] - stroke[i - 1][0],
+                  stroke[i][1] - stroke[i - 1][1]
+                )
+            );
+          }
+          const length = cumulative[cumulative.length - 1];
+          if (length > 1e-6) {
+            infos.push({ points: stroke, cumulative, length });
+          }
+        }
+
+        if (!infos.length) {
+          return [];
+        }
+
+        const count = infos.length;
+        const perStrokeBudget = Math.floor(targetCount / count);
+        const bridgeStride = Math.max(
+          1,
+          Math.min(BRIDGE_POINTS, perStrokeBudget - 2)
+        );
+        const minSamples = perStrokeBudget >= 4 ? 2 : 1;
+        const bridgeTotal = bridgeStride * count;
+        const strokeBudget = Math.max(
+          minSamples * count,
+          targetCount - bridgeTotal
+        );
+        const totalLength = infos.reduce((sum, info) => sum + info.length, 0);
+        const quotas = infos.map(info => (strokeBudget * info.length) / totalLength);
+        const counts = quotas.map(quota => Math.max(minSamples, Math.floor(quota)));
+        const used = counts.reduce((sum, value) => sum + value, 0);
+        let leftover = strokeBudget - used;
+
+        if (leftover > 0) {
+          const fractional = quotas
+            .map((quota, index) => ({
+              index,
+              fraction: quota - Math.floor(quota),
+            }))
+            .sort((a, b) => b.fraction - a.fraction);
+          for (let i = 0; i < leftover; i += 1) {
+            counts[fractional[i % count].index] += 1;
+          }
+        } else {
+          let guard = 0;
+          while (leftover < 0 && guard < 10000) {
+            guard += 1;
+            for (let i = 0; i < count && leftover < 0; i += 1) {
+              if (counts[i] > minSamples) {
+                counts[i] -= 1;
+                leftover += 1;
+              }
+            }
+          }
+        }
+
+        const points = [];
+        for (let i = 0; i < count; i += 1) {
+          const info = infos[i];
+          const samples = counts[i];
+          for (let j = 0; j < samples; j += 1) {
+            const t = samples <= 1 ? 0 : j / (samples - 1);
+            const [x, y] = samplePolyline(info, t * info.length);
+            points.push({ x, y, jump: false });
+          }
+
+          const next = infos[(i + 1) % count];
+          const from = info.points[info.points.length - 1];
+          const to = next.points[0];
+          for (let k = 1; k <= bridgeStride; k += 1) {
+            const t = k / (bridgeStride + 1);
+            points.push({
+              x: from[0] + (to[0] - from[0]) * t,
+              y: from[1] + (to[1] - from[1]) * t,
+              jump: true,
+            });
+          }
+        }
+
+        while (points.length > targetCount) {
+          points.pop();
+        }
+        while (points.length < targetCount) {
+          const last = points[points.length - 1];
+          points.push({ x: last.x, y: last.y, jump: true });
+        }
+
+        return points;
+      }
+
+      function normalisePoints(points) {
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        for (const point of points) {
+          if (point.x < minX) minX = point.x;
+          if (point.x > maxX) maxX = point.x;
+          if (point.y < minY) minY = point.y;
+          if (point.y > maxY) maxY = point.y;
+        }
+
+        const spanX = Math.max(0.001, maxX - minX);
+        const spanY = Math.max(0.001, maxY - minY);
+        const centerX = (minX + maxX) / 2;
+        const centerY = (minY + maxY) / 2;
+        const normalise = 2 / Math.max(spanX, spanY);
+
+        for (const point of points) {
+          point.x = (point.x - centerX) * normalise;
+          point.y = (point.y - centerY) * normalise;
+        }
+        return points;
+      }
+
+      function buildJumpMap(path) {
+        const map = new Uint8Array(path.length);
+        for (let i = 0; i < path.length; i += 1) {
+          if (path[i].jump) {
+            const previous = (i - 1 + path.length) % path.length;
+            map[previous] = 1;
+            map[i] = 1;
+            map[(i + 1) % path.length] = 1;
+          }
+        }
+        return map;
+      }
+
+      function computeCoefficients(points) {
+        const n = points.length;
+        const cosTable = new Float64Array(n);
+        const sinTable = new Float64Array(n);
+        for (let i = 0; i < n; i += 1) {
+          const angle = (TAU * i) / n;
+          cosTable[i] = Math.cos(angle);
+          sinTable[i] = Math.sin(angle);
+        }
+
+        const coefficients = new Array(n);
+        let outputIndex = 0;
+        for (let k = -n / 2; k < n / 2; k += 1) {
+          let real = 0;
+          let imaginary = 0;
+          let tableIndex = 0;
+          for (let i = 0; i < n; i += 1) {
+            const cosine = cosTable[tableIndex];
+            const sine = sinTable[tableIndex];
+            const x = points[i].x;
+            const y = points[i].y;
+            real += x * cosine + y * sine;
+            imaginary += y * cosine - x * sine;
+            tableIndex += k;
+            if (tableIndex >= n) {
+              tableIndex -= n;
+            } else if (tableIndex < 0) {
+              tableIndex += n;
+            }
+          }
+          real /= n;
+          imaginary /= n;
+          coefficients[outputIndex] = {
+            k,
+            re: real,
+            im: imaginary,
+            radius: Math.hypot(real, imaginary),
+            phase: Math.atan2(imaginary, real),
+          };
+          outputIndex += 1;
+        }
+
+        coefficients.sort((a, b) => b.radius - a.radius);
+        return coefficients;
+      }
+
+      function buildCjkCharacter(char, fontFamily) {
+        const raster = rasterizeGlyph(char, fontFamily);
+        if (!raster) return null;
+        const loops = traceMaskContours(raster.mask, raster.size, raster.size);
+        const strokes = [];
+        for (const loop of loops) {
+          const pts = smoothClosed(
+            loop.map(([x, y]) => [x, -y]),
+            2
+          );
+          if (pts.length >= 8) strokes.push(pts);
+        }
+        if (!strokes.length) return null;
+        const ordered = orderContours(strokes);
+        const points = resampleStrokes(ordered, N);
+        if (!points.length) return null;
+        normalisePoints(points);
+        return { path: points, contourCount: strokes.length };
+      }
+
+      function buildTableRows(ranked) {
+        const rows = [];
+        let sumRe = 0;
+        let sumIm = 0;
+        for (let i = 0; i < ranked.length; i += 1) {
+          const c = ranked[i];
+          const cx = sumRe;
+          const cy = sumIm;
+          sumRe += c.re;
+          sumIm += c.im;
+          const phaseDeg = (c.phase * 180) / Math.PI;
+          rows.push([
+            String(c.rank),
+            String(c.k),
+            fmtFixed(c.radius, 6),
+            fmtFixed(phaseDeg, 2),
+            c.k > 0 ? "CCW" : c.k < 0 ? "CW" : "static",
+            fmtFixed(36 * c.k, 3),
+            c.k === 0 ? "—" : fmtFixed(TOUR_SECONDS / Math.abs(c.k), 3),
+            fmtFixed(c.re, 6),
+            fmtFixed(c.im, 6),
+            fmtFixed(cx, 6),
+            fmtFixed(cy, 6),
+          ]);
+        }
+        return rows;
+      }
+
+      function buildActiveData(char, points, allCoeffs, contourCount) {
+        const ranked = allCoeffs.slice(0, KMAX).map((c, i) => ({
+          rank: i + 1,
+          k: c.k,
+          re: c.re,
+          im: c.im,
+          radius: c.radius,
+          phase: c.phase,
+        }));
+        let energy = 0;
+        for (let i = 0; i < allCoeffs.length; i += 1) {
+          energy += allCoeffs[i].radius * allCoeffs[i].radius;
+        }
+        const active = {
+          char,
+          sampleCount: N,
+          contourCount,
+          loopSeconds: TOUR_SECONDS,
+          holdSeconds: 1.15,
+          totalEnergy: energy,
+          path: {
+            x: points.map(p => p.x),
+            y: points.map(p => p.y),
+            jump: points.map(p => (p.jump ? 1 : 0)),
+          },
+          coeffs: ranked,
+          nearJump: buildJumpMap(points),
+        };
+        return { active, rows: buildTableRows(ranked) };
+      }
+
+      function applyActiveData(active) {
+        data = active;
+        pathX = Float64Array.from(active.path.x);
+        pathY = Float64Array.from(active.path.y);
+        jumps = active.nearJump || active.path.jump;
+        coeffs = active.coeffs;
+        totalEnergy = active.totalEnergy;
+
+        curveX.fill(0);
+        curveY.fill(0);
+        curveK = 0;
+
+        prefixEnergy[0] = 0;
+        let sumRe = 0;
+        let sumIm = 0;
+        for (let i = 0; i < KMAX; i += 1) {
+          const c = coeffs[i];
+          prefixEnergy[i + 1] = prefixEnergy[i] + c.radius * c.radius;
+          centerX[i] = sumRe;
+          centerY[i] = sumIm;
+          sumRe += c.re;
+          sumIm += c.im;
+        }
+
+        currentChar = active.char;
+        if (charInput) charInput.value = currentChar;
+        if (tableCharEl) tableCharEl.textContent = currentChar;
+        if (captionCharEl) captionCharEl.textContent = currentChar;
+
+        stopAnimation();
+        theta = 0;
+        updateTimeUI();
+        updateToggleButtons();
+        staticDirty = true;
+        loaded = true;
+        enableControls();
+        setK(K);
+      }
+
+      function updateCoefficientTable(rows) {
+        const api =
+          window.__dataTables && window.__dataTables["huang-fourier-coeffs"];
+        if (api && typeof api.setRows === "function") {
+          api.setRows(TABLE_HEADERS, rows);
+        }
+      }
+
+      function delay(ms) {
+        return new Promise(resolve => setTimeout(resolve, ms));
+      }
+
+      function withTimeout(promise, ms, fallback) {
+        return Promise.race([promise, delay(ms).then(() => fallback)]);
+      }
+
+      async function ensureTraceFont(char) {
+        const tries = [
+          ['"AR PL UKai TW Web"', "AR PL UKai TW Web"],
+          ['"Noto Sans TC Variable"', "Noto Sans TC Variable"],
+        ];
+        const tryLoad = async () => {
+          for (const [quoted, plain] of tries) {
+            try {
+              const faces = await withTimeout(
+                document.fonts.load(`400 307px ${quoted}`, char),
+                4000,
+                []
+              );
+              if (faces && faces.length > 0) return plain;
+            } catch {
+              // Unavailable or failed font; try the next family.
+            }
+          }
+          return null;
+        };
+        if (typeof document.fonts === "undefined" || !document.fonts.load) {
+          return null;
+        }
+        const first = await tryLoad();
+        if (first) return first;
+        if (document.fonts.status !== "loaded") {
+          try {
+            await withTimeout(document.fonts.ready, 4000, undefined);
+          } catch {
+            // Ignore timeout/errors and retry font matching once.
+          }
+          return await tryLoad();
+        }
+        return null;
+      }
+
+      function firstCodepoint(text) {
+        const trimmed = String(text || "").trim();
+        if (!trimmed) return "";
+        return Array.from(trimmed)[0];
+      }
+
+      async function traceCharacter(rawValue) {
+        if (!loaded) return;
+        const ch = firstCodepoint(rawValue);
+        if (!ch) {
+          statusEl.textContent = "Enter a character to trace.";
+          return;
+        }
+        if (charInput) charInput.value = ch;
+
+        const token = ++traceSeq;
+        const cached = charCache.get(ch);
+        if (cached) {
+          applyActiveData(cached.active);
+          updateCoefficientTable(cached.rows);
+          statusEl.textContent = "Traced " + ch + ".";
+          return;
+        }
+
+        stopAnimation();
+        statusEl.textContent = "Tracing " + ch + "…";
+        await new Promise(resolve => requestAnimationFrame(() => resolve()));
+        if (token !== traceSeq || !root.isConnected) return;
+
+        const family = await ensureTraceFont(ch);
+        if (token !== traceSeq || !root.isConnected) return;
+        if (!family) {
+          statusEl.textContent =
+            "Could not trace “" + ch + "”. Try another character.";
+          return;
+        }
+
+        // Paint the status before the synchronous raster + DFT.
+        await delay(0);
+        if (token !== traceSeq || !root.isConnected) return;
+
+        let built = null;
+        let allCoeffs = null;
+        try {
+          built = buildCjkCharacter(ch, family);
+          if (built && built.path && built.path.length) {
+            allCoeffs = computeCoefficients(built.path);
+          }
+        } catch {
+          built = null;
+          allCoeffs = null;
+        }
+        if (!built || !allCoeffs || !allCoeffs.length) {
+          statusEl.textContent =
+            "Could not trace “" + ch + "”. Try another character.";
+          return;
+        }
+
+        const entry = buildActiveData(
+          ch,
+          built.path,
+          allCoeffs,
+          built.contourCount
+        );
+        if (charCache.size >= 32) {
+          const oldest = charCache.keys().next().value;
+          charCache.delete(oldest);
+        }
+        charCache.set(ch, entry);
+
+        applyActiveData(entry.active);
+        updateCoefficientTable(entry.rows);
+        statusEl.textContent = "Traced " + ch + ".";
+      }
+
+      function resetToDefault() {
+        if (!defaultData) return;
+        traceSeq += 1;
+        applyActiveData(defaultData);
+        const api =
+          window.__dataTables && window.__dataTables["huang-fourier-coeffs"];
+        if (api && typeof api.loadUrl === "function") {
+          api.loadUrl("/data/huang-fourier-coeffs.csv");
+        }
+        statusEl.textContent = "Back to 黃.";
       }
 
       function stopGrowth() {
@@ -692,6 +1483,19 @@ import DataTable from "@/components/DataTable.astro";
         setK(KMAX);
       });
 
+      if (charForm) {
+        charForm.addEventListener("submit", event => {
+          event.preventDefault();
+          traceCharacter(charInput ? charInput.value : "");
+        });
+      }
+
+      if (charResetBtn) {
+        charResetBtn.addEventListener("click", () => {
+          resetToDefault();
+        });
+      }
+
       if (tableRoot) {
         tableRoot.addEventListener("click", event => {
           if (!loaded) return;
@@ -767,6 +1571,20 @@ import DataTable from "@/components/DataTable.astro";
         });
       }
 
+      COS = new Float64Array(N);
+      SIN = new Float64Array(N);
+      for (let n = 0; n < N; n++) {
+        const angle = (TAU * n) / N;
+        COS[n] = Math.cos(angle);
+        SIN[n] = Math.sin(angle);
+      }
+      curveX = new Float64Array(N);
+      curveY = new Float64Array(N);
+      curveK = 0;
+      prefixEnergy = new Float64Array(KMAX + 1);
+      centerX = new Float64Array(KMAX);
+      centerY = new Float64Array(KMAX);
+
       palette = readPalette();
       resizeCanvas();
       updateTimeUI();
@@ -783,42 +1601,9 @@ import DataTable from "@/components/DataTable.astro";
         })
         .then(json => {
           if (!root.isConnected) return;
-          data = json;
-          pathX = Float64Array.from(json.path.x);
-          pathY = Float64Array.from(json.path.y);
-          jumps = json.path.jump;
-          coeffs = json.coeffs;
-          totalEnergy = json.totalEnergy;
-
-          COS = new Float64Array(N);
-          SIN = new Float64Array(N);
-          for (let n = 0; n < N; n++) {
-            const angle = (TAU * n) / N;
-            COS[n] = Math.cos(angle);
-            SIN[n] = Math.sin(angle);
-          }
-          curveX = new Float64Array(N);
-          curveY = new Float64Array(N);
-          curveK = 0;
-
-          prefixEnergy = new Float64Array(KMAX + 1);
-          centerX = new Float64Array(KMAX);
-          centerY = new Float64Array(KMAX);
-          let sumRe = 0;
-          let sumIm = 0;
-          for (let i = 0; i < KMAX; i++) {
-            const c = coeffs[i];
-            prefixEnergy[i + 1] = prefixEnergy[i] + c.radius * c.radius;
-            centerX[i] = sumRe;
-            centerY[i] = sumIm;
-            sumRe += c.re;
-            sumIm += c.im;
-          }
-
-          loaded = true;
+          defaultData = json;
+          applyActiveData(json);
           statusEl.textContent = "";
-          enableControls();
-          setK(24);
         })
         .catch(() => {
           if (!root.isConnected) return;
@@ -835,6 +1620,39 @@ import DataTable from "@/components/DataTable.astro";
     flex-direction: column;
     gap: 0.75rem;
     margin-bottom: 1rem;
+  }
+
+  .epicycle-char-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    color: var(--foreground);
+  }
+
+  .epicycle-char-form label {
+    color: color-mix(in srgb, var(--foreground) 72%, transparent);
+  }
+
+  .epicycle-char-form input {
+    width: 4.5em;
+    min-width: 0;
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+    background: var(--background);
+    color: var(--foreground);
+    padding: 0.3rem 0.5rem;
+    font-family: inherit;
+    font-size: 0.75rem;
+    line-height: 1.4;
+    text-align: center;
+  }
+
+  .epicycle-char-form input:focus {
+    border-color: var(--accent);
+    outline: none;
   }
 
   .epicycle-controls {

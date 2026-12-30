@@ -15,7 +15,7 @@ import EpicycleFigure from "@/components/EpicycleFigure.astro";
 
 Infinite Worship's Android playback view draws the current chorus one character at a time. It picks out the chorus text, gives each character a 10-second animation, and uses 360 circles by default. The source is in [the repository](https://github.com/mhuang74/infinite-worship).
 
-This post looks at one character, 黃, using the same approach and the app's bundled AR PL UKai TW font. The figure below stops at 240 circles so the table stays readable; the app still uses 360.
+This post looks at 黃 first, using the same approach and the app's bundled AR PL UKai TW font. The interactive figure below also lets you type any other Chinese character and recomputes its path, circles, and table in your browser. The figure stops at 240 circles so the table stays readable; the app still uses 360.
 
 {/* more */}
 
@@ -36,6 +36,8 @@ The largest circles set the overall shape. Smaller circles add the details: corn
 Press **Play tour** to watch one 10-second pass, or **Play build-up** to add circles gradually. You can drag the sliders, jump to the first or last circle, and click a row in the table to load that circle into the figure.
 
 <EpicycleFigure />
+
+To trace another character, type it into the Character box and press **Trace**; the figure recomputes the path, circles, and table for that character in your browser. The **黃** button switches back to the precomputed 黃 data.
 
 The table below the canvas lists all 240 circles, from largest to smallest. The figure starts with a small set of circles and shows how the drawing improves as more are added.
 
