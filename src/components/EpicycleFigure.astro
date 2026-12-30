@@ -602,8 +602,7 @@ import "@/styles/ukai-fonts.css";
             if (!next) break;
             used[next.index] = 1;
             const segment = segments[next.index];
-            const exitIsFirst =
-              keyOf(segment[0], segment[1]) === next.toward;
+            const exitIsFirst = keyOf(segment[0], segment[1]) === next.toward;
             const px = exitIsFirst ? segment[0] : segment[2];
             const py = exitIsFirst ? segment[1] : segment[3];
             points.push([px, py]);
@@ -656,7 +655,8 @@ import "@/styles/ukai-fonts.css";
       }
 
       function orderContours(contours) {
-        if (contours.length < 2) return contours.map(contour => contour.slice());
+        if (contours.length < 2)
+          return contours.map(contour => contour.slice());
         const remaining = contours.slice();
         let startIndex = 0;
         let bestSpan = -1;
@@ -762,8 +762,12 @@ import "@/styles/ukai-fonts.css";
           targetCount - bridgeTotal
         );
         const totalLength = infos.reduce((sum, info) => sum + info.length, 0);
-        const quotas = infos.map(info => (strokeBudget * info.length) / totalLength);
-        const counts = quotas.map(quota => Math.max(minSamples, Math.floor(quota)));
+        const quotas = infos.map(
+          info => (strokeBudget * info.length) / totalLength
+        );
+        const counts = quotas.map(quota =>
+          Math.max(minSamples, Math.floor(quota))
+        );
         const used = counts.reduce((sum, value) => sum + value, 0);
         let leftover = strokeBudget - used;
 
